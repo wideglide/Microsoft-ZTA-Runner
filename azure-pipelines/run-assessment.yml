@@ -1,0 +1,92 @@
+trigger: none
+pr: none
+
+# Replace this weekly schedule with a monthly cron if you only want monthly execution.
+schedules:
+- cron: '0 6 * * 1'
+  displayName: Weekly assessment run
+  branches:
+    include:
+    - main
+  always: true
+
+parameters:
+- name: azureServiceConnection
+  type: string
+  default: replace-with-azure-service-connection
+- name: resourceGroupName
+  type: string
+  default: replace-with-resource-group
+- name: containerGroupName
+  type: string
+  default: replace-with-container-group
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+- stage: RunAssessment
+  displayName: Start ACI assessment runner
+  jobs:
+  - job: StartAndMonitorACI
+    displayName: Start and monitor container group
+    steps:
+    - task: AzureCLI@2
+      displayName: Start ACI runner and wait for completion
+      inputs:
+        azureSubscription: ${{ parameters.azureServiceConnection }}
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+
+          RESOURCE_GROUP="${{ parameters.resourceGroupName }}"
+          CONTAINER_GROUP="${{ parameters.containerGroupName }}"
+          LOG_PATH="$(Pipeline.Workspace)/aci-run.log"
+
+          az container start \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${CONTAINER_GROUP}"
+
+          FINAL_STATE=""
+          for attempt in $(seq 1 180); do
+            FINAL_STATE="$(az container show \
+              --resource-group "${RESOURCE_GROUP}" \
+              --name "${CONTAINER_GROUP}" \
+              --query "containers[0].instanceView.currentState.state" \
+              -o tsv || true)"
+
+            echo "Container state: ${FINAL_STATE}"
+
+            case "${FINAL_STATE}" in
+              Running|Pending|Waiting|"")
+                sleep 30
+                ;;
+              Terminated|Succeeded|Failed)
+                break
+                ;;
+              *)
+                sleep 30
+                ;;
+            esac
+          done
+
+          az container logs \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${CONTAINER_GROUP}" > "${LOG_PATH}"
+
+          EXIT_CODE="$(az container show \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${CONTAINER_GROUP}" \
+            --query "containers[0].instanceView.currentState.exitCode" \
+            -o tsv || echo 1)"
+
+          echo "Container exit code: ${EXIT_CODE}"
+
+          if [ "${EXIT_CODE}" != "0" ]; then
+            exit 1
+          fi
+
+    - publish: $(Pipeline.Workspace)/aci-run.log
+      displayName: Publish ACI run log
+      artifact: aci-run-log

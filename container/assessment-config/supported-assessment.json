@@ -1,0 +1,28 @@
+{
+  "defaultPillar": "All",
+  "supportedPillars": [
+    "All",
+    "Identity",
+    "Devices",
+    "Network",
+    "Data",
+    "Infrastructure",
+    "SecOps",
+    "AI"
+  ],
+  "supportedServices": [
+    "All",
+    "Graph",
+    "Azure",
+    "AipService",
+    "ExchangeOnline",
+    "SecurityCompliance",
+    "SharePointOnline"
+  ],
+  "excludedServices": [
+  ],
+  "notes": [
+    "This first unattended scope intentionally defaults to the Identity pillar.",
+    "Broader unattended coverage should be added only after each service path is verified upstream."
+  ]
+}

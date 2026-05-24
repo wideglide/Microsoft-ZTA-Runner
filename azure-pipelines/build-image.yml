@@ -1,0 +1,58 @@
+trigger: none
+pr: none
+
+schedules:
+- cron: '0 3 1 * *'
+  displayName: Monthly image build
+  branches:
+    include:
+    - main
+  always: true
+
+parameters:
+- name: azureServiceConnection
+  type: string
+  default: sc-id-zta-prod-eastus2-001
+- name: acrName
+  type: string
+  default: crztaprodeastus2001 
+- name: imageRepository
+  type: string
+  default: zerotrustassessment-runner
+- name: dockerfilePath
+  type: string
+  default: container/Dockerfile
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+- stage: BuildRunnerImage
+  displayName: Build runner image
+  jobs:
+  - job: ACRBuild
+    displayName: Build Windows image in ACR
+    steps:
+    - checkout: self
+
+    - task: AzureCLI@2
+      displayName: Build and push runner image
+      inputs:
+        azureSubscription: ${{ parameters.azureServiceConnection }}
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+
+          IMAGE_TAG="${BUILD_SOURCEVERSION}"
+          if [ -z "${IMAGE_TAG}" ] || [ "${IMAGE_TAG}" = "0000000000000000000000000000000000000000" ]; then
+            IMAGE_TAG="$(date +%Y%m%d%H%M%S)"
+          fi
+
+          az acr build \
+            --registry "${{ parameters.acrName }}" \
+            --file "$(Build.SourcesDirectory)/${{ parameters.dockerfilePath }}" \
+            --image "${{ parameters.imageRepository }}:${IMAGE_TAG}" \
+            --image "${{ parameters.imageRepository }}:latest" \
+            --platform Windows/amd64 \
+            "$(Build.SourcesDirectory)/container"
